@@ -15,6 +15,8 @@ import {
   LogOut,
   ChevronRight,
   ArrowUpDown,
+  ArrowDown,
+  Clock,
   Flag,
   X,
   Trash2,
@@ -403,11 +405,32 @@ function Editor({ initial, close, save }) {
     </dialog>
   );
 }
+function SortControl({ children, action, active, up, onToggle }) {
+  return (
+    <div className="sort-control">
+      {children}
+      <button
+        type="button"
+        className={"direction" + (active ? " active" : "") + (up ? " up" : "")}
+        aria-label={action}
+        title={action}
+        onClick={onToggle}
+      >
+        {active ? (
+          <ArrowDown aria-hidden="true" />
+        ) : (
+          <ArrowUpDown aria-hidden="true" />
+        )}
+      </button>
+    </div>
+  );
+}
 function Workspace({ user, exit }) {
   const [view, setView] = useState("All"),
     [search, setSearch] = useState(""),
     [priority, setPriority] = useState(""),
-    [sort, setSort] = useState("asc"),
+    [sort, setSort] = useState("new"),
+    [priorityOrder, setPriorityOrder] = useState(null),
     [page, setPage] = useState(1),
     [data, setData] = useState(null),
     [edit, setEdit] = useState(null),
@@ -439,6 +462,7 @@ function Workspace({ user, exit }) {
       zone: zone(),
     });
     if (priority) query.set("priority", priority);
+    if (priorityOrder) query.set("priorityOrder", priorityOrder);
     const id = setTimeout(
       async () => {
         try {
@@ -469,7 +493,12 @@ function Workspace({ user, exit }) {
       clearTimeout(id);
       controller.abort();
     };
-  }, [search, priority, view, sort, page, refresh, today]);
+  }, [search, priority, priorityOrder, view, sort, page, refresh, today]);
+  function sortByAge(value) {
+    setPriorityOrder(null);
+    setSort(value);
+    setPage(1);
+  }
   function navigate(v) {
     setView(v);
     setSearch("");
@@ -492,7 +521,7 @@ function Workspace({ user, exit }) {
     } catch {}
     if (!id) {
       navigate("All");
-      setSort("new");
+      sortByAge("new");
     }
     reload((n) => n + 1);
     tell(del ? "Task deleted" : id ? "Task updated" : "Task created");
@@ -609,37 +638,58 @@ function Workspace({ user, exit }) {
                 }}
               />
             </label>
-            <label className="select">
-              <Flag />
-              <select
-                aria-label="Filter priority"
-                value={priority}
-                onChange={(e) => {
-                  setPriority(e.target.value);
-                  setPage(1);
-                }}
-              >
-                <option value="">All priorities</option>
-                <option>High</option>
-                <option>Medium</option>
-                <option>Low</option>
-              </select>
-            </label>
-            <label className="select">
-              <ArrowUpDown />
-              <select
-                aria-label="Sort tasks"
-                value={sort}
-                onChange={(e) => {
-                  setSort(e.target.value);
-                  setPage(1);
-                }}
-              >
-                <option value="asc">Earliest first</option>
-                <option value="desc">Latest first</option>
-                <option value="new">Newest first</option>
-              </select>
-            </label>
+            <SortControl
+              active={!!priorityOrder}
+              up={priorityOrder === "low"}
+              action={
+                priorityOrder === "high"
+                  ? "Sort priority lowest to highest"
+                  : "Sort priority highest to lowest"
+              }
+              onToggle={() => {
+                setPriorityOrder(priorityOrder === "high" ? "low" : "high");
+                setPage(1);
+              }}
+            >
+              <label className="select">
+                <Flag />
+                <select
+                  aria-label="Filter priority"
+                  value={priority}
+                  onChange={(e) => {
+                    setPriority(e.target.value);
+                    setPage(1);
+                  }}
+                >
+                  <option value="">All priorities</option>
+                  <option>High</option>
+                  <option>Medium</option>
+                  <option>Low</option>
+                </select>
+              </label>
+            </SortControl>
+            <SortControl
+              active={!priorityOrder}
+              up={sort === "old"}
+              action={
+                sort === "new"
+                  ? "Sort oldest to newest"
+                  : "Sort newest to oldest"
+              }
+              onToggle={() => sortByAge(sort === "new" ? "old" : "new")}
+            >
+              <label className="select">
+                <Clock />
+                <select
+                  aria-label="Sort tasks"
+                  value={sort}
+                  onChange={(e) => sortByAge(e.target.value)}
+                >
+                  <option value="new">Newest task</option>
+                  <option value="old">Oldest task</option>
+                </select>
+              </label>
+            </SortControl>
             <button
               className="primary"
               onClick={() =>

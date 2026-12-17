@@ -66,7 +66,8 @@ const listing = z.strictObject({
     .default("All"),
   priority: priority.optional(),
   today: z.iso.date().refine((v) => v >= "0001-01-01"),
-  sort: z.enum(["asc", "desc", "new"]).default("asc"),
+  sort: z.enum(["asc", "desc", "new", "old"]).default("asc"),
+  priorityOrder: z.enum(["high", "low"]).optional(),
   page: z.coerce.number().int().min(1).max(100000).default(1),
 });
 const fields =
@@ -247,11 +248,18 @@ export function createApp(db, origin) {
       Today: "NOT done AND deadline=$2 AND NOT late",
       Upcoming: "NOT done AND deadline>$2",
     }[f.status];
-    const order = {
+    const secondary = {
       asc: "deadline ASC NULLS LAST,due_at ASC NULLS LAST",
       desc: "deadline DESC NULLS LAST,due_at DESC NULLS FIRST",
       new: "created_at DESC",
+      old: "created_at ASC",
     }[f.sort];
+    // Priority is categorical. Alphabetical ordering places Medium after Low.
+    const rank =
+      "CASE priority WHEN 'High' THEN 3 WHEN 'Medium' THEN 2 ELSE 1 END";
+    const order = f.priorityOrder
+      ? rank + (f.priorityOrder === "high" ? " DESC, " : " ASC, ") + secondary
+      : secondary;
     const result = await db.query(
       `WITH owned AS (
  SELECT id,title,notes,priority,done,version,created_at,due_at,

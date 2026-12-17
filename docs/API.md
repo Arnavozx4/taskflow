@@ -26,12 +26,12 @@ Omit version on create. Never submit id, created_at or owner. Task title is trim
 Example list request
 
 ```http
-GET /api/tasks?today=2027-03-04&status=Open&priority=High&q=review&sort=asc&page=1
+GET /api/tasks?today=2027-03-04&status=Open&priority=High&q=review&sort=new&priorityOrder=high&page=1
 ```
 
 - today is required and comes from the browser's local calendar. Today, Upcoming and Overdue only include unfinished tasks. Other status values are All (default), Open and Completed.
 - q is a literal case-insensitive substring of the combined title and notes, up to 160 characters. Omit priority for all priorities.
-- sort accepts asc (default), desc and new. Deadline sorts put missing dates last. Newest uses creation time. UUID breaks ties. Page numbers start at 1 with 20 rows per page.
+- The UI sends sort=new (newest first) or sort=old (oldest first). The API also accepts asc and desc for legacy deadline ordering and keeps asc as its fallback. Optional priorityOrder=high or priorityOrder=low sorts by priority first, then the selected order. UUID breaks ties. Page numbers start at 1 with 20 rows per page.
 - The response includes total, completed, today, overdue and upcoming for the account, matches for the filtered list and items for this page. Listed tasks also include created_at.
 - 400 indicates invalid input, 401 missing/expired session or bad login, 403 origin or media-type rejection, 409 unavailable username or stale/unavailable task, 413 oversize, 429 throttled, 500 internal failure and 503 busy authentication workers.
 

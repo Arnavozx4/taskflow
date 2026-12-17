@@ -281,6 +281,62 @@ test("PostgreSQL API and browser suite", async (t) => {
       for (const id of ids) await call("tasks/" + id, "DELETE", { version: 1 });
     },
   );
+  await t.test(
+    "priority and creation order are stable across pages and filters",
+    async () => {
+      const owner = (
+        await db.query("SELECT id FROM users WHERE username=$1", [
+          a.body.username,
+        ])
+      ).rows[0].id;
+      const tasks = Array.from({ length: 24 }, (_, i) => ({
+        title: "Sort test " + i,
+        priority: ["Low", "High", "Medium"][i % 3],
+        age: i,
+      }));
+      await db.query(
+        "INSERT INTO tasks(owner,title,priority,created_at) SELECT $1,title,priority,now()-age*interval '1 minute' FROM json_to_recordset($2::json) AS v(title text,priority text,age int)",
+        [owner, JSON.stringify(tasks)],
+      );
+      try {
+        const ranks = { High: 3, Medium: 2, Low: 1 };
+        for (const sort of ["old", "new"])
+          for (const direction of ["high", "low", null]) {
+            const query =
+              list +
+              "&sort=" +
+              sort +
+              (direction ? "&priorityOrder=" + direction : "");
+            const page1 = (await call(query)).body.items;
+            const page2 = (await call(query + "&page=2")).body.items;
+            assert.equal(page1.length, 20);
+            assert.equal(page2.length, 4);
+            const expected = [...tasks].sort(
+              (x, y) =>
+                (direction
+                  ? (ranks[x.priority] - ranks[y.priority]) *
+                    (direction === "high" ? -1 : 1)
+                  : 0) || (x.age - y.age) * (sort === "old" ? -1 : 1),
+            );
+            assert.deepEqual(
+              [...page1, ...page2].map((i) => i.title),
+              expected.map((i) => i.title),
+            );
+          }
+        assert.equal((await call(list + "&priorityOrder=invalid")).status, 400);
+        assert.equal(
+          (await call(list + "&priorityOrder=low&priority=Medium&sort=new"))
+            .body.matches,
+          8,
+        );
+      } finally {
+        await db.query(
+          "DELETE FROM tasks WHERE owner=$1 AND title LIKE 'Sort test %'",
+          [owner],
+        );
+      }
+    },
+  );
   const first = await call("tasks", "POST", base);
   assert.equal(first.status, 201);
   const path = "tasks/" + first.body.id;
@@ -422,7 +478,7 @@ test("PostgreSQL API and browser suite", async (t) => {
             await size(width);
             if (width <= 375) {
               const [priority, sort] = await p
-                .locator(".tools select")
+                .locator(".tools .sort-control")
                 .evaluateAll((nodes) =>
                   nodes.map((n) => n.getBoundingClientRect().toJSON()),
                 );
@@ -433,7 +489,19 @@ test("PostgreSQL API and browser suite", async (t) => {
           await p.getByLabel("Filter priority").selectOption("Low");
           await p.getByText("No matching tasks").waitFor();
           await click("Show all tasks");
-          await p.getByLabel("Sort tasks").selectOption("desc");
+          assert.deepEqual(
+            await p
+              .locator('[aria-label="Sort tasks"] option')
+              .allTextContents(),
+            ["Newest task", "Oldest task"],
+          );
+          await click("Sort priority highest to lowest");
+          await click("Sort priority lowest to highest");
+          await click("Sort oldest to newest");
+          assert.equal(await p.getByLabel("Sort tasks").inputValue(), "old");
+          await click("Sort newest to oldest");
+          assert.equal(await p.getByLabel("Sort tasks").inputValue(), "new");
+          await p.getByLabel("Sort tasks").selectOption("old");
           await p.locator(".task").waitFor();
           await p.locator(".task").click();
           await p.locator("[name=title]").fill("Review design");

@@ -632,10 +632,7 @@ dialog p,
     order: 1;
     padding: 13px;
   }
-  .tools .select {
-    order: 2;
-    flex: 1;
-  }
+
   .tools input {
     font-size: 14px;
   }
@@ -902,5 +899,77 @@ dialog p,
   }
   .top .reminder-button {
     margin-left: auto;
+  }
+}
+
+.sort-control {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+.tools .sort-control .select {
+  flex: 1;
+  min-width: 0;
+  order: 0;
+}
+.sort-control select {
+  border-radius: 9px 0 0 9px;
+}
+.sort-control .direction {
+  flex: 0 0 40px;
+  border: 1px solid #d9dae6;
+  border-left: 0;
+  border-radius: 0 9px 9px 0;
+  background: white;
+  color: #626980;
+  padding: 0;
+}
+.sort-control .direction.active,
+.sort-control .direction:hover {
+  color: #5036bb;
+  background: #efecff;
+}
+.direction svg {
+  transition: transform 0.18s ease;
+}
+.direction.up svg {
+  transform: rotate(180deg);
+}
+.sort-control :focus-visible {
+  position: relative;
+  z-index: 1;
+}
+@media (max-width: 1120px) {
+  .tools .sort-control label svg {
+    display: none;
+  }
+  .tools .sort-control select {
+    padding-left: 10px;
+  }
+}
+@media (max-width: 740px) {
+  .tools .sort-control {
+    grid-row: 2;
+  }
+  .tools .sort-control select {
+    font-size: 13px;
+    padding: 0 2px 0 9px;
+  }
+  .tools .direction {
+    flex-basis: 39px;
+  }
+}
+@media (max-width: 360px) {
+  .tools .sort-control select {
+    font-size: 12px;
+    padding-left: 5px;
+  }
+  .tools .direction {
+    flex-basis: 35px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .direction svg {
+    transition: none;
   }
 }
