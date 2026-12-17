@@ -765,3 +765,142 @@ dialog p,
   line-height: 1.45;
   font-size: 12px;
 }
+
+.top .reminder-button,
+.top dialog button,
+.top .deadline-alert button {
+  display: flex;
+}
+.top .reminder-button {
+  border: 1px solid var(--line);
+  background: #f4f1ff;
+  color: var(--purple);
+}
+.top .reminder-button svg {
+  color: inherit;
+}
+.top dialog {
+  font-weight: 400;
+  font-size: 14px;
+}
+.top dialog .check {
+  margin: 18px 0;
+  font-weight: 550;
+}
+.preview-tone,
+.export,
+.deadline-info button {
+  color: var(--purple);
+  background: #f3f0ff;
+  font-size: 13px;
+}
+.deadline-info {
+  color: #55458e;
+  background: #f6f4ff;
+  padding: 10px 12px;
+  line-height: 1.5;
+  border-radius: 9px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+.deadline-info button {
+  display: inline;
+  padding: 3px 6px;
+  text-decoration: underline;
+}
+.export {
+  margin-top: 16px;
+}
+.task-options .check {
+  padding-top: 25px;
+  justify-content: center;
+}
+.row time small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+}
+.deadline-alert[role="alert"] {
+  position: fixed;
+  right: 22px;
+  top: 76px;
+  z-index: 10;
+  background: white;
+  box-shadow: 0 10px 40px #25203730;
+  border: 1px solid #dbd4ff;
+  border-left: 4px solid var(--purple);
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  padding: 16px;
+  gap: 12px;
+  width: min(425px, 94vw);
+  color: #292644;
+  font-size: 14px;
+  font-weight: 400;
+}
+.deadline-alert[role="alert"] svg {
+  color: var(--purple);
+  width: 22px;
+  height: 22px;
+}
+.deadline-alert[role="alert"].due {
+  border-left-color: #c33451;
+}
+.deadline-alert.due b,
+.deadline-alert[role="alert"].due svg {
+  color: #b42342;
+}
+.deadline-alert div {
+  flex: 1;
+  min-width: 0;
+}
+.deadline-alert p {
+  margin: 4px 0;
+  color: #34344b;
+  overflow-wrap: anywhere;
+  max-height: 5em;
+  overflow: auto;
+}
+.deadline-alert small {
+  color: var(--muted);
+}
+.deadline-alert button {
+  background: #f3f0ff;
+  color: var(--purple);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+@media (max-width: 740px) {
+  .deadline-alert[role="alert"] {
+    top: auto;
+    bottom: 8px;
+    right: 3vw;
+    padding: 13px;
+    gap: 8px;
+  }
+  .task-options .check {
+    padding: 0;
+    justify-content: flex-start;
+  }
+  .top time {
+    font-size: 10px;
+  }
+  .top {
+    gap: 6px;
+  }
+  .row time {
+    min-width: 0;
+  }
+  .row time small {
+    font-size: 11px;
+  }
+}
+@media (max-width: 380px) {
+  .top time {
+    display: none;
+  }
+  .top .reminder-button {
+    margin-left: auto;
+  }
+}

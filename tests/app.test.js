@@ -1,3 +1,35 @@
+import {
+  calendar,
+  instantFor,
+  localInput,
+  phase,
+} from "../client/deadlines.js";
+test("timed deadlines round trip and calendar reminders match the alert boundaries", () => {
+  const instant = instantFor("2028-03-05", "12:30");
+  assert.equal(localInput(instant), "2028-03-05T12:30");
+  assert.equal(instantFor("2028-03-05", ""), null);
+  const t = Date.parse(instant);
+  for (const [ms, stage] of [
+    [86400001, null],
+    [86400000, "day"],
+    [3600001, "day"],
+    [3600000, "hour"],
+    [1, "hour"],
+    [0, "due"],
+    [-86400001, null],
+  ])
+    assert.equal(phase(instant, t - ms), stage);
+  const ics = calendar({
+    id: "example",
+    version: 2,
+    title: "Review,plan;\nEND:VEVENT",
+    due_at: instant,
+  });
+  assert.equal(ics.match(/BEGIN:VALARM/g).length, 3);
+  assert.equal(ics.match(/\r\nEND:VEVENT/g).length, 1);
+  for (const trigger of ["-PT24H", "-PT1H", "PT0S"])
+    assert.ok(ics.includes("TRIGGER:" + trigger));
+});
 import { validPassword } from "../shared/password.js";
 test("password requires 8 characters, uppercase, punctuation or symbol, digit and no whitespace", () => {
   for (const p of [
@@ -196,6 +228,59 @@ test("PostgreSQL API and browser suite", async (t) => {
       assert.equal((await call(list + "&sort=invalid")).status, 400);
     },
   );
+  await t.test(
+    "timed tasks use local dates, order by instant and skip completed reminders",
+    async () => {
+      const due_at = new Date(Date.now() + 1800000).toISOString();
+      const body = { ...base, deadline: due_at.slice(0, 10), due_at };
+      assert.equal(
+        (await call("tasks", "POST", { ...body, deadline: null })).status,
+        400,
+      );
+      const saved = await call("tasks", "POST", body);
+      assert.equal(saved.status, 201);
+      assert.equal((await call("reminders")).body[0].id, saved.body.id);
+      assert.equal((await request("reminders")).status, 401);
+      const endpoint = "tasks?today=" + body.deadline + "&zone=Asia%2FKolkata";
+      const visible = (await call(endpoint)).body.items[0];
+      assert.equal(
+        visible.deadline,
+        new Date(Date.parse(due_at) + 19800000).toISOString().slice(0, 10),
+      );
+      const path = "tasks/" + saved.body.id;
+      const result = await call(path, "PUT", {
+        ...body,
+        due_at: visible.due_at,
+        version: 1,
+        done: true,
+      });
+      assert.equal(result.status, 200);
+      assert.deepEqual((await call("reminders")).body, []);
+      const earlier = new Date(Date.now() - 60000).toISOString();
+      const past = await call(path, "PUT", {
+        ...body,
+        deadline: earlier.slice(0, 10),
+        due_at: earlier,
+        version: 2,
+      });
+      assert.equal(past.status, 200);
+      assert.equal((await call(endpoint + "&status=Overdue")).body.matches, 1);
+      await call(path, "DELETE", { version: 3 });
+      const ids = [];
+      for (const time of ["19:30", "08:15"]) {
+        const r = await call("tasks", "POST", {
+          ...base,
+          due_at: base.deadline + "T" + time + ":00Z",
+        });
+        ids.push(r.body.id);
+      }
+      assert.deepEqual(
+        (await call(list)).body.items.map((i) => i.id),
+        [ids[1], ids[0]],
+      );
+      for (const id of ids) await call("tasks/" + id, "DELETE", { version: 1 });
+    },
+  );
   const first = await call("tasks", "POST", base);
   assert.equal(first.status, 201);
   const path = "tasks/" + first.body.id;
@@ -381,6 +466,61 @@ test("PostgreSQL API and browser suite", async (t) => {
           await p.reload();
           assert.equal((await sessionCheck).status(), 200);
           await btn("Create your first task").waitFor();
+          await p.setViewportSize({ width: 1280, height: 900 });
+          await p.clock.install({ time: new Date() });
+          await p.evaluate(() => {
+            window.tones = 0;
+            const start = OscillatorNode.prototype.start;
+            OscillatorNode.prototype.start = function (...a) {
+              window.tones++;
+              return start.apply(this, a);
+            };
+          });
+          await click("Reminder settings");
+          await click("Test sound");
+          await click("Close reminders");
+          await click("Create your first task");
+          const due =
+            Math.ceil((Date.now() + 86400000 + 180000) / 60000) * 60000;
+          const input = localInput(due);
+          await p.locator('[name="title"]').fill("Timed task");
+          await p.locator('[name="deadline"]').fill(input.slice(0, 10));
+          await p.getByLabel("Deadline time").fill(input.slice(11));
+          const synced = p.waitForResponse((r) =>
+            r.url().endsWith("/api/reminders"),
+          );
+          await click("Create task");
+          await synced;
+          await p.locator(".task").waitFor();
+          await p.locator(".task").click();
+          assert.equal(
+            await p.getByLabel("Deadline time").inputValue(),
+            input.slice(11),
+          );
+          const download = p.waitForEvent("download");
+          await click("Export to calendar (.ics)");
+          assert.equal(
+            (await download).suggestedFilename(),
+            "taskflow-deadline.ics",
+          );
+          await click("Cancel");
+          const advance = async (target) =>
+            p.clock.fastForward(
+              Math.ceil(target - (await p.evaluate(() => Date.now()))),
+            );
+          await advance(due - 86400000 + 1000);
+          await p.getByText("Due in 1 day", { exact: true }).waitFor();
+          await click("Dismiss");
+          await advance(due - 3600000 + 1000);
+          await p.getByText("Due in 1 hour", { exact: true }).waitFor();
+          await click("Dismiss");
+          const tones = await p.evaluate(() => window.tones);
+          await advance(due + 1000);
+          await p.getByText("Deadline reached", { exact: true }).waitFor();
+          assert.ok((await p.evaluate(() => window.tones)) > tones);
+          await click("Dismiss alarm");
+          await p.clock.fastForward(4000);
+          assert.equal(await p.locator(".deadline-alert").count(), 0);
           assert.deepEqual(issues, []);
         } finally {
           await browser.close();

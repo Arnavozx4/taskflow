@@ -1,3 +1,5 @@
+import Reminders from "./Reminders.jsx";
+import { zone, instantFor, localInput, downloadCalendar } from "./deadlines.js";
 import { rules, validPassword } from "../shared/password.js";
 import { createRoot } from "react-dom/client";
 import { useEffect, useState, useRef } from "react";
@@ -198,6 +200,7 @@ const blank = {
   title: "",
   notes: "",
   deadline: null,
+  due_at: null,
   priority: "Medium",
   done: false,
 };
@@ -213,6 +216,10 @@ function Editor({ initial, close, save }) {
   const [del, confirm] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [day, setDay] = useState(initial.deadline || "");
+  const [clock, setClock] = useState(
+    initial.due_at ? localInput(initial.due_at).slice(11) : "",
+  );
   const ref = useRef();
   useEffect(() => {
     ref.current.showModal();
@@ -227,7 +234,12 @@ function Editor({ initial, close, save }) {
         {
           ...initial,
           ...data,
-          deadline: data.deadline || null,
+          deadline: day || null,
+          due_at: del
+            ? null
+            : initial.due_at && day + "T" + clock === localInput(initial.due_at)
+              ? initial.due_at
+              : instantFor(day, clock),
           done: !!data.done,
         },
         del,
@@ -292,9 +304,39 @@ function Editor({ initial, close, save }) {
                 name="deadline"
                 min="0001-01-01"
                 max="9999-12-31"
-                defaultValue={initial.deadline || ""}
+                value={day}
+                onChange={(e) => {
+                  setDay(e.target.value);
+                  if (!e.target.value) setClock("");
+                }}
               />
             </label>
+            <label>
+              Time (optional)
+              <input
+                type="time"
+                aria-label="Deadline time"
+                value={clock}
+                disabled={!day}
+                onChange={(e) => setClock(e.target.value)}
+              />
+            </label>
+          </div>
+          {clock ? (
+            <div className="deadline-info">
+              Reminders 1 day and 1 hour before · Alarm at deadline
+              <br />
+              {zone().replaceAll("_", " ")}{" "}
+              <button type="button" onClick={() => setClock("")}>
+                Clear time
+              </button>
+            </div>
+          ) : (
+            <small className="username-help">
+              Choose a date and time to get reminders and a deadline alarm.
+            </small>
+          )}
+          <div className="pair task-options">
             <label>
               Priority
               <select name="priority" defaultValue={initial.priority}>
@@ -303,11 +345,29 @@ function Editor({ initial, close, save }) {
                 ))}
               </select>
             </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                name="done"
+                defaultChecked={initial.done}
+              />
+              Completed
+            </label>
           </div>
-          <label className="check">
-            <input type="checkbox" name="done" defaultChecked={initial.done} />
-            Completed
-          </label>
+          {initial.id &&
+            initial.due_at &&
+            !initial.done &&
+            day === initial.deadline &&
+            clock === localInput(initial.due_at).slice(11) && (
+              <button
+                type="button"
+                className="export"
+                onClick={() => downloadCalendar(initial)}
+              >
+                <CalendarDays />
+                Export to calendar (.ics)
+              </button>
+            )}
         </fieldset>
         <ErrorText value={error} />
         <footer>
@@ -376,6 +436,7 @@ function Workspace({ user, exit }) {
       sort,
       page,
       today,
+      zone: zone(),
     });
     if (priority) query.set("priority", priority);
     const id = setTimeout(
@@ -423,6 +484,12 @@ function Workspace({ user, exit }) {
       del ? "DELETE" : id ? "PUT" : "POST",
       del ? { version: t.version } : body,
     );
+    try {
+      localStorage.setItem(
+        "taskflow:" + user.username + ":tasks",
+        String(Date.now()),
+      );
+    } catch {}
     if (!id) {
       navigate("All");
       setSort("new");
@@ -503,6 +570,12 @@ function Workspace({ user, exit }) {
               day: "numeric",
             })}
           </time>
+          <Reminders
+            api={api}
+            user={user}
+            refresh={refresh}
+            onDeadline={() => reload((n) => n + 1)}
+          />
         </header>
         <section className="board">
           <section className="banner">
@@ -661,27 +734,41 @@ function Workspace({ user, exit }) {
                           </span>
                           <time
                             className={
-                              !t.done && t.deadline && t.deadline < today
+                              !t.done &&
+                              t.deadline &&
+                              (t.due_at
+                                ? Date.parse(t.due_at) <= Date.now()
+                                : t.deadline < today)
                                 ? "danger"
                                 : ""
                             }
                           >
                             <CalendarDays />
-                            {!t.deadline
-                              ? "No date"
-                              : t.deadline === today
-                                ? "Today"
-                                : new Date(
-                                    t.deadline + "T12:00",
-                                  ).toLocaleDateString("en-US", {
-                                    day: "numeric",
-                                    month: "short",
-                                    year:
-                                      t.deadline.slice(0, 4) ===
-                                      today.slice(0, 4)
-                                        ? undefined
-                                        : "numeric",
+                            <span>
+                              {!t.deadline
+                                ? "No date"
+                                : t.deadline === today
+                                  ? "Today"
+                                  : new Date(
+                                      t.deadline + "T12:00",
+                                    ).toLocaleDateString("en-US", {
+                                      day: "numeric",
+                                      month: "short",
+                                      year:
+                                        t.deadline.slice(0, 4) ===
+                                        today.slice(0, 4)
+                                          ? undefined
+                                          : "numeric",
+                                    })}
+                              {t.due_at && (
+                                <small>
+                                  {new Date(t.due_at).toLocaleTimeString([], {
+                                    hour: "numeric",
+                                    minute: "2-digit",
                                   })}
+                                </small>
+                              )}
+                            </span>
                           </time>
                           <button
                             aria-label={"Edit " + t.title}

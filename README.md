@@ -14,6 +14,12 @@ Taskflow is a personal task manager built with **React, Express, Node.js and Pos
 
 The live app stores changes in PostgreSQL. Screenshots use temporary demonstration records. New accounts start with an empty list.
 
+## Deadline reminders
+
+Choose a date and optional local time in **New task** or **Edit task**. Unfinished timed tasks trigger in-app reminders 24 hours and 1 hour before they are due, followed by a dismissible alarm at the deadline. A task added inside a reminder window shows the time remaining. Date-only tasks keep their original calendar behavior.
+
+Use the bell to test the sound, mute alarms or opt in to desktop notifications. Keep the page open and interact with it to enable sound. Browsers may suspend background tabs or block notifications. For reminders outside the browser, reopen a saved timed task and choose **Export to calendar (.ics)**. The exported file contains three display alerts. Calendar apps vary in their support for imported reminders. The export is a snapshot, so update your calendar separately after changes.
+
 ## Screenshots
 
 <table>
@@ -50,7 +56,7 @@ flowchart LR
 | Engineering decision | Behavior |
 | --- | --- |
 | Optimistic concurrency | Updates and deletes match the account, task ID and version in a single SQL statement. A stale tab receives HTTP 409 instead of silently replacing a newer edit. |
-| Calendar deadlines | PostgreSQL stores a `DATE`. The browser supplies the current local day so an assigned deadline stays on the same calendar date across time zones. |
+| Calendar deadlines | Date-only tasks use PostgreSQL DATE. Timed tasks also store a TIMESTAMPTZ instant and display it in the viewer’s local time zone. |
 | Consistent search results | One database statement returns a page of 20 tasks, the filtered count and overall progress. UUIDs break sorting ties and undated tasks appear last in deadline order. |
 | Account isolation | The server derives ownership from a revocable session. Client requests cannot specify another owner. Passwords use salted scrypt hashes and the database stores session token digests. |
 | Responsive search | React debounces keystrokes and cancels superseded requests so a slow response cannot replace newer results. |

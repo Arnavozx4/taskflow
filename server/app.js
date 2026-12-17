@@ -37,10 +37,29 @@ export const task = z.strictObject({
     .date()
     .refine((v) => v >= "0001-01-01")
     .nullable(),
+  due_at: z.iso.datetime({ offset: true }).nullable().optional(),
   done: z.boolean().default(false),
 });
+function validateDeadline(t) {
+  if (!t.due_at) return true;
+  const offset = Date.parse(t.due_at) - Date.parse(t.deadline + "T00:00:00Z");
+  return !!t.deadline && offset >= -14 * 3600000 && offset < 36 * 3600000;
+}
+const createTask = task.refine(validateDeadline);
 const version = z.number().int().positive().max(2147483646);
 const listing = z.strictObject({
+  zone: z
+    .string()
+    .max(80)
+    .refine((zone) => {
+      try {
+        new Intl.DateTimeFormat("en", { timeZone: zone });
+        return true;
+      } catch {
+        return false;
+      }
+    })
+    .default("UTC"),
   q: clean.max(160).default(""),
   status: z
     .enum(["All", "Open", "Completed", "Today", "Overdue", "Upcoming"])
@@ -51,7 +70,7 @@ const listing = z.strictObject({
   page: z.coerce.number().int().min(1).max(100000).default(1),
 });
 const fields =
-  "id,title,notes,priority,deadline::text AS deadline,done,version";
+  "id,title,notes,priority,deadline::text AS deadline,due_at,done,version";
 const fail = (res, status, error) => res.status(status).json({ error });
 export function createApp(db, origin) {
   const app = express(),
@@ -211,47 +230,74 @@ export function createApp(db, origin) {
       })
       .json({ ok: true });
   });
+  api.get("/reminders", async (req, res) => {
+    const result = await db.query(
+      "SELECT id,title,due_at FROM tasks WHERE owner=$1 AND NOT done AND due_at BETWEEN now()-interval '24 hours' AND now()+interval '25 hours' ORDER BY due_at,id",
+      [req.user.id],
+    );
+    res.json(result.rows);
+  });
   api.get("/tasks", async (req, res) => {
     const f = listing.parse(req.query);
     const condition = {
       All: "true",
       Open: "NOT done",
       Completed: "done",
-      Overdue: "NOT done AND deadline<$2",
-      Today: "NOT done AND deadline=$2",
+      Overdue: "NOT done AND late",
+      Today: "NOT done AND deadline=$2 AND NOT late",
       Upcoming: "NOT done AND deadline>$2",
     }[f.status];
     const order = {
-      asc: "deadline ASC NULLS LAST",
-      desc: "deadline DESC NULLS LAST",
+      asc: "deadline ASC NULLS LAST,due_at ASC NULLS LAST",
+      desc: "deadline DESC NULLS LAST,due_at DESC NULLS FIRST",
       new: "created_at DESC",
     }[f.sort];
     const result = await db.query(
-      `WITH filtered AS (
- SELECT * FROM tasks WHERE owner=$1 AND ${condition}
+      `WITH owned AS (
+ SELECT id,title,notes,priority,done,version,created_at,due_at,
+ CASE WHEN due_at IS NULL THEN deadline ELSE (due_at AT TIME ZONE $6)::date END AS deadline,
+ CASE WHEN due_at IS NULL THEN deadline < $2::date ELSE due_at <= now() END AS late
+ FROM tasks WHERE owner=$1
+ ), filtered AS (
+ SELECT * FROM owned WHERE ${condition}
  AND ($3::text IS NULL OR priority=$3) AND strpos(lower(title||' '||notes),lower($4))>0
  ), page AS (SELECT ${fields},created_at FROM filtered ORDER BY ${order},id LIMIT 20 OFFSET $5)
  SELECT count(*)::int AS total,count(*) FILTER(WHERE done)::int AS completed,
- count(*) FILTER(WHERE NOT done AND deadline=$2::date)::int AS today,
- count(*) FILTER(WHERE NOT done AND deadline<$2)::int AS overdue,
+ count(*) FILTER(WHERE NOT done AND deadline=$2::date AND NOT late)::int AS today,
+ count(*) FILTER(WHERE NOT done AND late)::int AS overdue,
  count(*) FILTER(WHERE NOT done AND deadline>$2)::int AS upcoming,
  (SELECT count(*)::int FROM filtered) AS matches,
  COALESCE((SELECT json_agg(page ORDER BY ${order},id) FROM page),'[]') AS items
- FROM tasks WHERE owner=$1`,
-      [req.user.id, f.today, f.priority || null, f.q, (f.page - 1) * 20],
+ FROM owned`,
+      [
+        req.user.id,
+        f.today,
+        f.priority || null,
+        f.q,
+        (f.page - 1) * 20,
+        f.zone,
+      ],
     );
     res.json(result.rows[0]);
   });
   api.post("/tasks", async (req, res) => {
-    const t = task.parse(req.body);
+    const t = createTask.parse(req.body);
     res
       .status(201)
       .json(
         (
           await db.query(
-            "INSERT INTO tasks(owner,title,notes,deadline,priority,done) VALUES($1,$2,$3,$4,$5,$6) RETURNING " +
+            "INSERT INTO tasks(owner,title,notes,deadline,priority,done,due_at) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING " +
               fields,
-            [req.user.id, t.title, t.notes, t.deadline, t.priority, t.done],
+            [
+              req.user.id,
+              t.title,
+              t.notes,
+              t.deadline,
+              t.priority,
+              t.done,
+              t.due_at ?? null,
+            ],
           )
         ).rows[0],
       );
@@ -260,13 +306,24 @@ export function createApp(db, origin) {
   async function change(req, res) {
     const del = req.method === "DELETE";
     const t = (
-      del ? z.strictObject({ version }) : task.extend({ version })
+      del
+        ? z.strictObject({ version })
+        : task.extend({ version }).refine(validateDeadline)
     ).parse(req.body);
     const args = [req.user.id, z.uuid().parse(req.params.id), t.version];
     const sql = del
       ? "DELETE FROM tasks"
-      : "UPDATE tasks SET title=$4,notes=$5,deadline=$6,priority=$7,done=$8,version=version+1,updated_at=now()";
-    if (!del) args.push(t.title, t.notes, t.deadline, t.priority, t.done);
+      : "UPDATE tasks SET title=$4,notes=$5,deadline=$6,priority=$7,done=$8,due_at=CASE WHEN $10 OR deadline IS DISTINCT FROM $6 THEN $9 ELSE due_at END,version=version+1,updated_at=now()";
+    if (!del)
+      args.push(
+        t.title,
+        t.notes,
+        t.deadline,
+        t.priority,
+        t.done,
+        t.due_at ?? null,
+        t.due_at !== undefined,
+      );
     const row = (
       await db.query(
         sql + " WHERE owner=$1 AND id=$2 AND version=$3 RETURNING " + fields,

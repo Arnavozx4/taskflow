@@ -9,6 +9,7 @@ Prefix every route with /api. Send JSON, a matching Origin and the session cooki
 | GET | /session | optional cookie | 200 with user set to null or a username object |
 | GET | /me | cookie | 200 username |
 | POST | /logout | {} | 200 ok, cookie revoked |
+| GET | /reminders | session cookie | 200 open timed tasks from 24 hours ago through the next 25 hours, independent of list filters |
 | GET | /tasks | query below | 200 counts and items |
 | POST | /tasks | task | 201 saved task |
 | PUT | /tasks/:id | task plus current version | 200 replacement task |
@@ -39,3 +40,5 @@ GET /api/tasks?today=2027-03-04&status=Open&priority=High&q=review&sort=asc&page
 Each user has one unique normalized username and a salted password hash. Sessions store a digest primary key and expiry. Each task has a UUID, owner foreign key, title, notes, date, priority, boolean completion flag, version and timestamps. Deleting a user cascades to their sessions and tasks. Indexes cover owner with deadline and ID, owner with completion status, and session expiry. The summary and page use a single PostgreSQL statement for a consistent snapshot. Deep offsets and substring matching can become expensive. Measure with EXPLAIN ANALYZE on representative data before introducing cursor pagination or trigram search.
 
 Usernames are case-insensitive. Use 3–30 ASCII letters, numbers, periods, underscores or hyphens. Registration creates a session immediately. An existing username returns 409.
+
+For a timed task send deadline and due_at, an ISO 8601 timestamp with an explicit offset or Z. Send due_at as null to remove the time. Omitting due_at on an update keeps the time when the date is unchanged. Pass the browser IANA time zone in the zone query field for local-day grouping (UTC by default). Overdue timed tasks leave Today at the deadline. Only open timed tasks generate alerts.

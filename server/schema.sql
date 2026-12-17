@@ -43,4 +43,6 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE INDEX IF NOT EXISTS tasks_deadline ON tasks(owner,deadline,id);
 CREATE INDEX IF NOT EXISTS tasks_status ON tasks(owner,done);
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS due_at timestamptz;
+CREATE INDEX IF NOT EXISTS tasks_active_deadlines ON tasks(owner,due_at) WHERE NOT done AND due_at IS NOT NULL;
 COMMIT;
