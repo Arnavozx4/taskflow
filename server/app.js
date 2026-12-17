@@ -91,7 +91,7 @@ export function createApp(db, origin) {
       )
         return fail(res, 403, "Invalid request origin or content type.");
       const raw = cookie.parseCookie(req.headers.cookie || "")[name];
-      req.digest = digest(raw || "");
+      req.digest = raw ? digest(raw) : null;
       next();
     },
     limit(180, 60000),
@@ -179,13 +179,22 @@ export function createApp(db, origin) {
       busy--;
     }
   });
-  api.use(async (req, res, next) => {
-    const user = (
+  async function currentUser(req) {
+    if (!req.digest) return null;
+    return (
       await db.query(
         "SELECT id,username FROM users JOIN sessions ON owner=id WHERE digest=$1 AND expires>now()",
         [req.digest],
       )
     ).rows[0];
+  }
+  // Public session discovery never grants access to protected resources.
+  api.get("/session", async (req, res) => {
+    const user = await currentUser(req);
+    res.json({ user: user ? { username: user.username } : null });
+  });
+  api.use(async (req, res, next) => {
+    const user = await currentUser(req);
     if (!user) return fail(res, 401, "Sign in to continue.");
     req.user = user;
     next();

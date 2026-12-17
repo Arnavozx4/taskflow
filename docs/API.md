@@ -6,6 +6,7 @@ Prefix every route with /api. Send JSON, a matching Origin and the session cooki
 | --- | --- | --- | --- |
 | POST | /register | username, password | 200 username and session |
 | POST | /login | username, password | 200 username and session |
+| GET | /session | optional cookie | 200 with user set to null or a username object |
 | GET | /me | cookie | 200 username |
 | POST | /logout | {} | 200 ok, cookie revoked |
 | GET | /tasks | query below | 200 counts and items |

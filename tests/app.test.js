@@ -145,6 +145,16 @@ test("PostgreSQL API and browser suite", async (t) => {
     ])
       assert.equal((await signup({ ...account, ...patch })).status, 400);
   });
+  await t.test(
+    "signed-out session discovery returns no identity and /me stays protected",
+    async () => {
+      const result = await request("session");
+      assert.equal(result.status, 200);
+      assert.equal(result.headers.get("cache-control"), "no-store");
+      assert.deepEqual(result.body, { user: null });
+      assert.equal((await request("me")).status, 401);
+    },
+  );
   const a = await signup(account);
   await t.test(
     "usernames are normalized and unique across case variants",
@@ -159,6 +169,9 @@ test("PostgreSQL API and browser suite", async (t) => {
   );
   assert.equal(a.status, 200);
   const session = a.cookie.split(";")[0];
+  assert.deepEqual((await request("session", "GET", undefined, session)).body, {
+    user: a.body,
+  });
   const list = "tasks?today=2028-03-01";
   const call = (path, method, body) => request(path, method, body, session);
   await t.test(
@@ -241,6 +254,7 @@ test("PostgreSQL API and browser suite", async (t) => {
       assert.equal((await call(path, "DELETE", { version: 2 })).status, 200);
       await call("logout", "POST", {});
       assert.equal((await call("me")).status, 401);
+      assert.deepEqual((await call("session")).body, { user: null });
       assert.equal(
         (await request("login", "POST", { ...account, password: randomUUID() }))
           .status,
@@ -249,6 +263,11 @@ test("PostgreSQL API and browser suite", async (t) => {
       const login = await request("login", "POST", account);
       assert.equal(login.status, 200);
       await db.query("UPDATE sessions SET expires=now()-interval '1 day'");
+      assert.deepEqual(
+        (await request("session", "GET", undefined, login.cookie.split(";")[0]))
+          .body,
+        { user: null },
+      );
       assert.equal(
         (await request("me", "GET", undefined, login.cookie.split(";")[0]))
           .status,
@@ -270,7 +289,10 @@ test("PostgreSQL API and browser suite", async (t) => {
           const issues = [];
           p.on("pageerror", (err) => issues.push(err.message));
           p.on("console", (m) => {
-            if (m.text().includes("Content Security Policy"))
+            if (
+              m.type() === "error" ||
+              m.text().includes("Content Security Policy")
+            )
               issues.push(m.text());
           });
           const btn = (name) => p.getByRole("button", { name, exact: true });
@@ -287,7 +309,7 @@ test("PostgreSQL API and browser suite", async (t) => {
           await p.goto(origin);
           assert.equal(
             await p.locator('link[rel="icon"]').getAttribute("href"),
-            "/favicon.png",
+            "/favicon.png?v=2",
           );
           for (const file of ["favicon.png", "favicon.ico"]) {
             const response = await p.request.get(origin + "/" + file);
@@ -354,7 +376,7 @@ test("PostgreSQL API and browser suite", async (t) => {
           await click("Sign in");
           await btn("Create your first task").waitFor();
           const sessionCheck = p.waitForResponse(
-            (r) => new URL(r.url()).pathname === "/api/me",
+            (r) => new URL(r.url()).pathname === "/api/session",
           );
           await p.reload();
           assert.equal((await sessionCheck).status(), 200);

@@ -735,11 +735,9 @@ function App() {
   useEffect(() => {
     const exit = () => set(null);
     window.addEventListener("signedout", exit);
-    api("me")
-      .then(set)
-      .catch((e) => {
-        if (e.message !== "Sign in to continue.") error(true);
-      });
+    api("session")
+      .then(({ user }) => set(user))
+      .catch(() => error(true));
     return () => window.removeEventListener("signedout", exit);
   }, []);
   return err ? (
