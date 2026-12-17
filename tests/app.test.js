@@ -278,6 +278,10 @@ test("PostgreSQL API and browser suite", async (t) => {
         (await call(list)).body.items.map((i) => i.id),
         [ids[1], ids[0]],
       );
+      assert.deepEqual(
+        (await call(list + "&sort=desc")).body.items.map((i) => i.id),
+        ids,
+      );
       for (const id of ids) await call("tasks/" + id, "DELETE", { version: 1 });
     },
   );
@@ -332,6 +336,43 @@ test("PostgreSQL API and browser suite", async (t) => {
       } finally {
         await db.query(
           "DELETE FROM tasks WHERE owner=$1 AND title LIKE 'Sort test %'",
+          [owner],
+        );
+      }
+    },
+  );
+  await t.test(
+    "deadline order reverses across pages while undated tasks remain last",
+    async () => {
+      const owner = (
+        await db.query("SELECT id FROM users WHERE username=$1", [
+          a.body.username,
+        ])
+      ).rows[0].id;
+      await db.query(
+        "INSERT INTO tasks(owner,title,priority,deadline) SELECT $1,'Deadline test '||i,'High',CASE WHEN i<=21 THEN date '2028-04-01'+i ELSE NULL END FROM generate_series(1,23) i",
+        [owner],
+      );
+      try {
+        for (const sort of ["asc", "desc"]) {
+          const query = list + "&q=Deadline&priority=High&sort=" + sort;
+          const tasks = [
+            ...(await call(query)).body.items,
+            ...(await call(query + "&page=2")).body.items,
+          ];
+          const dates = Array.from(
+            { length: 21 },
+            (_, i) => "2028-04-" + String(i + 2).padStart(2, "0"),
+          );
+          if (sort === "desc") dates.reverse();
+          assert.deepEqual(
+            tasks.map((t) => t.deadline),
+            [...dates, null, null],
+          );
+        }
+      } finally {
+        await db.query(
+          "DELETE FROM tasks WHERE owner=$1 AND title LIKE 'Deadline test %'",
           [owner],
         );
       }
@@ -495,6 +536,9 @@ test("PostgreSQL API and browser suite", async (t) => {
               .allTextContents(),
             ["Newest task", "Oldest task"],
           );
+          await click("Sort priority highest to lowest");
+          await click("Sort deadlines nearest to farthest");
+          await click("Sort deadlines farthest to nearest");
           await click("Sort priority highest to lowest");
           await click("Sort priority lowest to highest");
           await click("Sort oldest to newest");

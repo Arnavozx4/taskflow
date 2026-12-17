@@ -416,7 +416,7 @@ progress::-webkit-progress-value {
   color: #626980;
   padding-block: 13px;
 }
-.labels span:first-child {
+.labels > span:first-child {
   grid-column: 1/3;
 }
 .task {
@@ -637,6 +637,11 @@ dialog p,
     font-size: 14px;
   }
   .row.labels {
+    display: flex;
+    justify-content: space-between;
+    padding-inline: 14px;
+  }
+  .row.labels > span:nth-child(2) {
     display: none;
   }
   .row {
@@ -661,9 +666,7 @@ dialog p,
   .row time {
     font-size: 12px;
   }
-  .row + .row:nth-child(2) {
-    border: 0;
-  }
+
   dialog {
     padding: 20px;
   }
@@ -971,5 +974,41 @@ dialog p,
 @media (prefers-reduced-motion: reduce) {
   .direction svg {
     transition: none;
+  }
+}
+
+.row.labels {
+  padding-block: 6px;
+}
+.labels .sort-control {
+  align-items: center;
+  gap: 5px;
+  grid-column: 4/-1;
+}
+.labels .sort-control .direction {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  border-radius: 8px;
+}
+.labels .direction svg {
+  width: 16px;
+  height: 16px;
+}
+.labels .sort-control .direction.active,
+.labels .sort-control .direction:hover {
+  background: #e5dfff;
+  color: #5036bb;
+}
+@media (max-width: 740px) {
+  .labels .sort-control .direction {
+    flex-basis: 38px;
+    height: 38px;
+  }
+  .row.labels {
+    padding-block: 3px;
   }
 }

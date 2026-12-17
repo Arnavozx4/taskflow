@@ -430,7 +430,7 @@ function Workspace({ user, exit }) {
     [search, setSearch] = useState(""),
     [priority, setPriority] = useState(""),
     [sort, setSort] = useState("new"),
-    [priorityOrder, setPriorityOrder] = useState(null),
+    [orderOverride, setOrderOverride] = useState(null),
     [page, setPage] = useState(1),
     [data, setData] = useState(null),
     [edit, setEdit] = useState(null),
@@ -441,6 +441,12 @@ function Workspace({ user, exit }) {
     [today, setToday] = useState(dateKey),
     [notice, tell] = useState(""),
     [saving, setSaving] = useState(false);
+  const deadlineOrder = ["asc", "desc"].includes(orderOverride)
+    ? orderOverride
+    : null;
+  const priorityOrder = ["high", "low"].includes(orderOverride)
+    ? orderOverride
+    : null;
   useEffect(() => {
     const id = setInterval(() => setToday(dateKey()), 30000);
     return () => clearInterval(id);
@@ -456,7 +462,7 @@ function Workspace({ user, exit }) {
     const query = new URLSearchParams({
       q: search,
       status: view,
-      sort,
+      sort: deadlineOrder || sort,
       page,
       today,
       zone: zone(),
@@ -493,9 +499,19 @@ function Workspace({ user, exit }) {
       clearTimeout(id);
       controller.abort();
     };
-  }, [search, priority, priorityOrder, view, sort, page, refresh, today]);
+  }, [
+    search,
+    priority,
+    priorityOrder,
+    deadlineOrder,
+    view,
+    sort,
+    page,
+    refresh,
+    today,
+  ]);
   function sortByAge(value) {
-    setPriorityOrder(null);
+    setOrderOverride(null);
     setSort(value);
     setPage(1);
   }
@@ -647,7 +663,7 @@ function Workspace({ user, exit }) {
                   : "Sort priority highest to lowest"
               }
               onToggle={() => {
-                setPriorityOrder(priorityOrder === "high" ? "low" : "high");
+                setOrderOverride(priorityOrder === "high" ? "low" : "high");
                 setPage(1);
               }}
             >
@@ -669,7 +685,7 @@ function Workspace({ user, exit }) {
               </label>
             </SortControl>
             <SortControl
-              active={!priorityOrder}
+              active={!orderOverride}
               up={sort === "old"}
               action={
                 sort === "new"
@@ -749,7 +765,23 @@ function Workspace({ user, exit }) {
                       <div className="row labels">
                         <span>Task</span>
                         <span>Priority</span>
-                        <span>Deadline</span>
+                        <SortControl
+                          active={!!deadlineOrder}
+                          up={deadlineOrder === "asc"}
+                          action={
+                            deadlineOrder === "asc"
+                              ? "Sort deadlines farthest to nearest"
+                              : "Sort deadlines nearest to farthest"
+                          }
+                          onToggle={() => {
+                            setOrderOverride(
+                              deadlineOrder === "asc" ? "desc" : "asc",
+                            );
+                            setPage(1);
+                          }}
+                        >
+                          <span>Deadline</span>
+                        </SortControl>
                       </div>
                       {data.items.map((t) => (
                         <div

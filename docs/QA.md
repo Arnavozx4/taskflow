@@ -7,7 +7,7 @@ Tested on Windows with Node 24.19.0, temporary PostgreSQL 19 binaries from @embe
 | npm run build | Succeeded. React assets built successfully. |
 | Migration | Applied successfully to a local PostgreSQL database and fresh test schemas. |
 | Startup | The server entry point returned 200 for the page, stylesheet and script and 401 for anonymous GET /api/me. |
-| Node test runner with browser enabled | 16 passes including the parent suite, 0 failures, 0 skipped. |
+| Node test runner with browser enabled | 17 passes including the parent suite, 0 failures, 0 skipped. |
 | npm audit | 0 known vulnerabilities reported for the installed dependency tree at review time. |
 
 The suite exercises validation, cross-origin rejection, cookie attributes, CSP, authentication throttling, invalid login, session revocation and expiry, cross-account access, stale version conflicts, literal substring matching, priority filtering, deadline ordering, an empty second page and task mutations. It opens an account in Chrome, creates a long title, filters, edits, completes, reloads, searches, deletes and signs out. It checks document width at 320, 375, 768 and 1366 CSS pixels.
@@ -21,3 +21,5 @@ Registration tests cover username format, case-insensitive uniqueness, repeat si
 The browser test advances a simulated clock through the 24-hour and 1-hour reminders and the deadline. It checks alarm oscillator starts, dismissal, and calendar download. Database tests cover time zone conversion, ordering, completion and overdue transitions. Physical speaker volume and operating-system notification delivery are not verified.
 
 Sort tests cover priority in both directions, newest and oldest creation order, filter combinations and page boundaries across 24 test tasks. Browser tests exercise both arrow controls and the creation-order menu.
+
+Deadline ordering is tested in both directions across two pages with 21 dated tasks and two undated tasks. Same-day timed tasks also reverse order.

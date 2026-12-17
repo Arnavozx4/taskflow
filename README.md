@@ -10,7 +10,7 @@ Taskflow is a personal task manager built with **React, Express, Node.js and Pos
 
 1. [Create an account](https://taskflow-arnavo.vercel.app) with a unique username and password. No email is required. Save your credentials securely because password recovery is unavailable.
 2. Create a task with a deadline and priority. Open **Today**, **Upcoming** or **Overdue** to see where it belongs.
-3. Search by title or notes, filter by priority and toggle the arrow beside **All priorities** to switch between high and low priority first. Use **Newest task** or **Oldest task** and the adjacent arrow to sort by creation time. Check a task off to update your progress, or select its title to edit it.
+3. Search by title or notes, filter by priority and toggle the arrow beside **All priorities** to switch between high and low priority first. Use **Newest task** or **Oldest task** and the adjacent arrow to sort by creation time. Click the arrow beside **Deadline** to switch between nearest and farthest first. Undated tasks stay at the bottom in both directions. Check a task off to update your progress, or select its title to edit it.
 
 The live app stores changes in PostgreSQL. Screenshots use temporary demonstration records. New accounts start with an empty list.
 
