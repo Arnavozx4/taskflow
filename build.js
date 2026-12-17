@@ -50,4 +50,6 @@ await build({
   jsx: "automatic",
   define: { "process.env.NODE_ENV": '"production"' },
 });
-await copyFile("client/index.html", "dist/index.html");
+for (const asset of ["index.html", "favicon.png", "favicon.ico"]) {
+  await copyFile(`client/${asset}`, `dist/${asset}`);
+}

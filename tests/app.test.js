@@ -285,6 +285,19 @@ test("PostgreSQL API and browser suite", async (t) => {
             );
           };
           await p.goto(origin);
+          assert.equal(
+            await p.locator('link[rel="icon"]').getAttribute("href"),
+            "/favicon.png",
+          );
+          for (const file of ["favicon.png", "favicon.ico"]) {
+            const response = await p.request.get(origin + "/" + file);
+            assert.equal(response.status(), 200);
+            assert.match(response.headers()["content-type"], /^image\//);
+            assert.deepEqual(
+              await response.body(),
+              await readFile(new URL("../client/" + file, import.meta.url)),
+            );
+          }
           await btn("Create account").waitFor();
           await size(375);
           await size(1366);
@@ -339,6 +352,12 @@ test("PostgreSQL API and browser suite", async (t) => {
             .fill(person.username.toUpperCase());
           await p.locator("[name=password]").fill(person.password);
           await click("Sign in");
+          await btn("Create your first task").waitFor();
+          const sessionCheck = p.waitForResponse(
+            (r) => new URL(r.url()).pathname === "/api/me",
+          );
+          await p.reload();
+          assert.equal((await sessionCheck).status(), 200);
           await btn("Create your first task").waitFor();
           assert.deepEqual(issues, []);
         } finally {
