@@ -1,0 +1,11 @@
+.env*
+.git
+.vercel
+node_modules
+dist
+docs
+tests
+*.log
+Dockerfile
+README.md
+SECURITY.md

@@ -1,0 +1,11 @@
+*
+!package.json
+!package-lock.json
+!server/
+!server/**
+!client/
+!client/**
+!build.js
+
+!shared/
+!shared/**

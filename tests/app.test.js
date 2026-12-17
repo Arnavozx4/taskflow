@@ -1,0 +1,355 @@
+import { validPassword } from "../shared/password.js";
+test("password requires 8 characters, uppercase, punctuation or symbol, digit and no whitespace", () => {
+  for (const p of [
+    "A1!abcd",
+    "abcde1!x",
+    "Abcdefg!",
+    "Abcd1234",
+    "Abcd 1!x",
+    "Abcd1!x\t",
+    "Abcd1!x\u00a0",
+    "Abcd1!x\u200b",
+    "A1!" + "a".repeat(126),
+  ])
+    assert.equal(validPassword(p), false);
+  assert.ok(validPassword("Abcde1!x"));
+  assert.ok(validPassword("ABCDEFG1#"));
+});
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import pg from "pg";
+import { createApp, task } from "../server/app.js";
+const base = {
+  title: "Review notes",
+  deadline: "2028-02-29",
+  priority: "High",
+};
+test("validation enforces dates, title, priority and ownership boundary", () => {
+  for (const patch of [
+    { deadline: "2027-02-29" },
+    { title: "  " },
+    { priority: "Urgent" },
+    { owner: randomUUID() },
+    { title: "x".repeat(161) },
+  ])
+    assert.equal(task.safeParse({ ...base, ...patch }).success, false);
+  assert.ok(task.safeParse(base).success);
+});
+test("PostgreSQL API and browser suite", async (t) => {
+  const url = process.env.TEST_DATABASE_URL;
+  assert.ok(url, "Set TEST_DATABASE_URL to a disposable PostgreSQL database");
+  const schema = "test_" + randomUUID().replaceAll("-", "");
+  const db = new pg.Pool({
+    connectionString: url,
+    options: "-c search_path=" + schema,
+  });
+  await db.query("CREATE SCHEMA " + schema);
+  t.after(async () => {
+    try {
+      await db.query("DROP SCHEMA " + schema + " CASCADE");
+    } finally {
+      await db.end();
+    }
+  });
+  await db.query(
+    await readFile(new URL("../server/schema.sql", import.meta.url), "utf8"),
+  );
+  await t.test(
+    "migration preserves task ownership and password hashes and resolves duplicate prefixes",
+    async () => {
+      const client = await db.connect();
+      try {
+        const legacy = "legacy_" + randomUUID().replaceAll("-", "");
+        await client.query("CREATE SCHEMA " + legacy);
+        try {
+          await client.query("SET search_path=" + legacy);
+          await client.query(
+            "CREATE TABLE users(id uuid primary key default gen_random_uuid(),email text unique not null,password_hash text not null,created_at timestamptz default now()); INSERT INTO users(email,password_hash) VALUES ('alex@example.org','one'),('alex@example.net','two')",
+          );
+          const schemaSql = await readFile(
+            new URL("../server/schema.sql", import.meta.url),
+            "utf8",
+          );
+          const old = (
+            await client.query("SELECT id FROM users WHERE password_hash='one'")
+          ).rows[0];
+          await client.query(
+            "CREATE TABLE tasks_placeholder(owner uuid REFERENCES users(id))",
+          );
+          await client.query("INSERT INTO tasks_placeholder VALUES($1)", [
+            old.id,
+          ]);
+          await client.query(schemaSql);
+          await client.query(schemaSql);
+          assert.equal(
+            (
+              await client.query(
+                "SELECT count(distinct username)::int AS n FROM users",
+              )
+            ).rows[0].n,
+            2,
+          );
+          assert.equal(
+            (
+              await client.query(
+                "SELECT password_hash FROM users JOIN tasks_placeholder ON owner=id",
+              )
+            ).rows[0].password_hash,
+            "one",
+          );
+        } finally {
+          await client.query("ROLLBACK");
+          await client.query("SET search_path=" + schema);
+          await client.query("DROP SCHEMA " + legacy + " CASCADE");
+        }
+      } finally {
+        client.release();
+      }
+    },
+  );
+  const origin = "http://127.0.0.1:35192";
+  const server = createApp(db, origin).listen(35192, "127.0.0.1");
+  t.after(() => server.close());
+  const credentials = () => ({
+    username: "User_" + randomUUID().slice(0, 12),
+    password: "Abcde1!x",
+  });
+  const request = async (
+    path,
+    method = "GET",
+    body,
+    cookie = "",
+    source = origin,
+  ) => {
+    const r = await fetch(origin + "/api/" + path, {
+      method,
+      headers: { origin: source, "Content-Type": "application/json", cookie },
+      body: JSON.stringify(body),
+    });
+    return {
+      status: r.status,
+      body: await r.json(),
+      cookie: r.headers.get("set-cookie"),
+      headers: r.headers,
+    };
+  };
+  const account = credentials();
+  const signup = (person) => request("register", "POST", person);
+  await t.test("rejects weak passwords and invalid usernames", async () => {
+    for (const patch of [
+      { password: "abcdefgh" },
+      { username: "bad user" },
+      { username: "a@b.com" },
+    ])
+      assert.equal((await signup({ ...account, ...patch })).status, 400);
+  });
+  const a = await signup(account);
+  await t.test(
+    "usernames are normalized and unique across case variants",
+    async () => {
+      assert.deepEqual(a.body, { username: account.username.toLowerCase() });
+      assert.equal(
+        (await signup({ ...account, username: account.username.toUpperCase() }))
+          .status,
+        409,
+      );
+    },
+  );
+  assert.equal(a.status, 200);
+  const session = a.cookie.split(";")[0];
+  const list = "tasks?today=2028-03-01";
+  const call = (path, method, body) => request(path, method, body, session);
+  await t.test(
+    "cookie, headers, unauthorized and cross-origin writes",
+    async () => {
+      assert.match(a.cookie, /HttpOnly/);
+      assert.match(a.cookie, /SameSite=Strict/i);
+      assert.match(
+        a.headers.get("content-security-policy"),
+        /script-src 'self'/,
+      );
+      assert.equal((await request(list)).status, 401);
+      assert.equal(
+        (await request("tasks", "POST", base, session, "https://example.org"))
+          .status,
+        403,
+      );
+      assert.equal(
+        (await call("tasks", "POST", { ...base, done: "false" })).status,
+        400,
+      );
+      assert.equal((await call(list + "&sort=invalid")).status, 400);
+    },
+  );
+  const first = await call("tasks", "POST", base);
+  assert.equal(first.status, 201);
+  const path = "tasks/" + first.body.id;
+  await t.test(
+    "literal search, filters, deadline ordering and pagination",
+    async () => {
+      const title = "<script>alert(1)</script> %_ ' OR true --";
+      await call("tasks", "POST", {
+        ...base,
+        title,
+        priority: "Low",
+        deadline: null,
+      });
+      await call("tasks", "POST", { ...base, deadline: "2028-03-02" });
+      const result = (await call(list)).body;
+      assert.equal(result.overdue, 1);
+      assert.equal(result.upcoming, 1);
+      assert.deepEqual(
+        result.items.map((i) => i.deadline),
+        ["2028-02-29", "2028-03-02", null],
+      );
+      assert.equal(
+        (await call(list + "&q=" + encodeURIComponent(title))).body.matches,
+        1,
+      );
+      assert.equal((await call(list + "&priority=Low")).body.matches, 1);
+      assert.equal(
+        (await call(list + "&sort=desc")).body.items[0].deadline,
+        "2028-03-02",
+      );
+      assert.equal((await call(list + "&page=2")).body.items.length, 0);
+    },
+  );
+  await t.test(
+    "other accounts cannot list, update or delete a task",
+    async () => {
+      const b = (await signup(credentials())).cookie.split(";")[0];
+      assert.equal((await request(list, "GET", undefined, b)).body.total, 0);
+      assert.equal(
+        (await request(path, "PUT", { ...base, version: 1 }, b)).status,
+        409,
+      );
+      assert.equal(
+        (await request(path, "DELETE", { version: 1 }, b)).status,
+        409,
+      );
+    },
+  );
+  await t.test(
+    "completion, stale update, delete, logout, login and expiry",
+    async () => {
+      const change = { ...base, version: 1, done: true };
+      assert.equal((await call(path, "PUT", change)).body.version, 2);
+      assert.equal((await call(path, "PUT", change)).status, 409);
+      assert.equal((await call(list + "&status=Completed")).body.matches, 1);
+      assert.equal((await call(path, "DELETE", { version: 2 })).status, 200);
+      await call("logout", "POST", {});
+      assert.equal((await call("me")).status, 401);
+      assert.equal(
+        (await request("login", "POST", { ...account, password: randomUUID() }))
+          .status,
+        401,
+      );
+      const login = await request("login", "POST", account);
+      assert.equal(login.status, 200);
+      await db.query("UPDATE sessions SET expires=now()-interval '1 day'");
+      assert.equal(
+        (await request("me", "GET", undefined, login.cookie.split(";")[0]))
+          .status,
+        401,
+      );
+    },
+  );
+  if (process.env.BROWSER_TEST)
+    await t.test(
+      "browser CRUD, responsive views and reload persistence",
+      async () => {
+        const { chromium } = await import("playwright");
+        const browser = await chromium.launch(
+          process.env.CHROME ? { channel: "chrome" } : {},
+        );
+        try {
+          const p = await browser.newPage();
+          p.setDefaultTimeout(5000);
+          const issues = [];
+          p.on("pageerror", (err) => issues.push(err.message));
+          p.on("console", (m) => {
+            if (m.text().includes("Content Security Policy"))
+              issues.push(m.text());
+          });
+          const btn = (name) => p.getByRole("button", { name, exact: true });
+          const click = (name) => btn(name).click();
+          const size = async (width) => {
+            await p.setViewportSize({ width, height: 850 });
+            assert.ok(
+              await p.evaluate(
+                () => document.documentElement.scrollWidth <= innerWidth,
+              ),
+              "overflow " + width,
+            );
+          };
+          await p.goto(origin);
+          await btn("Create account").waitFor();
+          await size(375);
+          await size(1366);
+          await click("Create account");
+          const person = credentials();
+          await p.locator("[name=username]").fill(person.username);
+          await p.locator("[name=password]").fill(person.password);
+          await click("Create account");
+          await click("Create your first task");
+          await p.locator("[name=title]").fill("A".repeat(160));
+          await p.locator("[name=deadline]").fill("2028-02-29");
+          await click("Create task");
+          await p.locator(".task").waitFor();
+          for (const width of [1366, 768, 375, 320]) {
+            await size(width);
+            if (width <= 375) {
+              const [priority, sort] = await p
+                .locator(".tools select")
+                .evaluateAll((nodes) =>
+                  nodes.map((n) => n.getBoundingClientRect().toJSON()),
+                );
+              assert.equal(priority.y, sort.y);
+              assert.ok(priority.width >= 140 && sort.width >= 140);
+            }
+          }
+          await p.getByLabel("Filter priority").selectOption("Low");
+          await p.getByText("No matching tasks").waitFor();
+          await click("Show all tasks");
+          await p.getByLabel("Sort tasks").selectOption("desc");
+          await p.locator(".task").waitFor();
+          await p.locator(".task").click();
+          await p.locator("[name=title]").fill("Review design");
+          await click("Save changes");
+          await p
+            .getByRole("checkbox", { name: "Complete Review design" })
+            .click();
+          await p.locator(".finished").waitFor();
+          await p.reload();
+          await p.locator(".finished").waitFor();
+          await p.getByLabel("Search tasks").fill("no results");
+          await p.getByText("No matching tasks").waitFor();
+          await click("Show all tasks");
+          await p.locator(".task").click();
+          await click("Delete task");
+          await click("Delete");
+          await btn("Create your first task").waitFor();
+          await click("Menu");
+          await click("Sign out");
+          await btn("Sign in").waitFor();
+          await p
+            .locator("[name=username]")
+            .fill(person.username.toUpperCase());
+          await p.locator("[name=password]").fill(person.password);
+          await click("Sign in");
+          await btn("Create your first task").waitFor();
+          assert.deepEqual(issues, []);
+        } finally {
+          await browser.close();
+        }
+      },
+    );
+  await t.test("authentication throttling", async () => {
+    let status;
+    for (let i = 0; i < 11; i++)
+      status = (await request("login", "POST", {})).status;
+    assert.equal(status, 429);
+  });
+});
